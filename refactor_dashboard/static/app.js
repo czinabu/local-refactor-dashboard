@@ -10,6 +10,13 @@
         model: $("modelInput"),
         reloadModels: $("reloadModels"),
         modelStatus: $("modelStatus"),
+        providerBadge: $("providerBadge"),
+        cloudNotice: $("cloudNotice"),
+        checkButton: $("checkButton"),
+        checkPanel: $("checkPanel"),
+        checkList: $("checkList"),
+        checkSummary: $("checkSummary"),
+        closeCheck: $("closeCheck"),
         presets: $("presetGroup"),
         custom: $("customInstruction"),
         run: $("refactorButton"),
@@ -68,6 +75,7 @@
             return;
         }
 
+        showProvider(data.provider);
         const models = data.models || [];
         const names = models.map((m) => m.name);
         els.model.innerHTML = "";
@@ -84,8 +92,70 @@
         const saved = storageGet("model");
         els.model.value = saved && names.includes(saved) ? saved : data.default || names[0] || "";
 
-        if (data.error) setHint(data.error, true);
-        else setHint(`${models.length} model${models.length === 1 ? "" : "s"} installed`);
+        if (data.error) setHint(data.error + " Try Test my setup.", true);
+        else setHint(`${models.length} model${models.length === 1 ? "" : "s"} available`);
+        // First visit and nothing works yet: run the setup check so people see what to fix.
+        if (data.error && !storageGet("checkedOnce")) {
+            storageSet("checkedOnce", "1");
+            runCheck();
+        }
+    }
+
+    /** Show which server gets the code, and warn loudly when it isn't local. */
+    function showProvider(p) {
+        if (!p) return;
+        els.providerBadge.hidden = false;
+        els.providerBadge.textContent = p.local ? `Local · ${p.label}` : `Not local · ${p.label}`;
+        els.providerBadge.className = "badge " + (p.local ? "local" : "cloud");
+        els.providerBadge.title = p.host ? `Code is sent to ${p.host}` : "";
+        els.cloudNotice.hidden = p.local;
+        if (!p.local) {
+            els.cloudNotice.textContent = p.allowed
+                ? `Not local: your code is sent to ${p.host} (${p.label}) when you refactor.`
+                : `${p.host} is not on your machine or network, so refactoring is blocked. ` +
+                  "Set ALLOW_CLOUD=true to allow sending code there.";
+        }
+    }
+
+    // ---------- test my setup ----------
+
+    const CHECK_ICONS = { ok: "✔", warn: "!", fail: "✘", skip: "–" };
+
+    async function runCheck() {
+        els.checkPanel.hidden = false;
+        els.checkButton.disabled = true;
+        els.checkSummary.textContent = "Checking… (the first request can take a while as the model loads)";
+        els.checkSummary.className = "hint";
+        els.checkList.innerHTML = "";
+        const model = els.model.value;
+        try {
+            const res = await fetch("/api/check" + (model ? "?model=" + encodeURIComponent(model) : ""));
+            const data = await res.json();
+            showProvider(data.provider);
+            for (const c of data.checks) {
+                const li = document.createElement("li");
+                li.className = "check " + c.status;
+                li.innerHTML =
+                    `<span class="check-icon" aria-hidden="true">${CHECK_ICONS[c.status] || ""}</span>` +
+                    `<div><strong>${escapeHtml(c.name)}</strong> <span>${escapeHtml(c.detail)}</span>` +
+                    (c.fix ? `<div class="check-fix">${renderInlineCode(c.fix)}</div>` : "") +
+                    "</div>";
+                els.checkList.append(li);
+            }
+            els.checkSummary.textContent = data.ok ? "All set." : "Not ready yet: follow the steps below.";
+            els.checkSummary.className = "hint " + (data.ok ? "ok" : "error");
+            if (data.ok) loadModels();
+        } catch (e) {
+            els.checkSummary.textContent = "Could not run the check: " + e.message;
+            els.checkSummary.className = "hint error";
+        } finally {
+            els.checkButton.disabled = false;
+        }
+    }
+
+    /** Escape text, then turn `code` spans into <code>. */
+    function renderInlineCode(text) {
+        return escapeHtml(text).replace(/`([^`]+)`/g, "<code>$1</code>");
     }
 
     async function loadPresets() {
@@ -656,6 +726,8 @@
     });
     els.clearHistory.addEventListener("click", clearAllHistory);
     els.reloadModels.addEventListener("click", loadModels);
+    els.checkButton.addEventListener("click", runCheck);
+    els.closeCheck.addEventListener("click", () => (els.checkPanel.hidden = true));
     els.model.addEventListener("change", () => storageSet("model", els.model.value));
     for (const t of els.tabs) t.addEventListener("click", () => showTab(t.dataset.tab));
     for (const el of [els.code, els.custom]) {

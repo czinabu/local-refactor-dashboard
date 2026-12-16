@@ -33,7 +33,7 @@ services:
         condition: service_healthy
     environment:
       OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen3:14b}"]
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen2.5-coder:7b}"]
     restart: "no"
 
   app:
@@ -47,7 +47,7 @@ services:
       - "${APP_PORT:-8000}:8000"
     environment:
       OLLAMA_BASE_URL: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:14b}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5-coder:7b}
       OLLAMA_TIMEOUT: ${OLLAMA_TIMEOUT:-120}
       DATA_DIR: /data
       HISTORY_ENABLED: ${HISTORY_ENABLED:-true}

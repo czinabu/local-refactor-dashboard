@@ -1,39 +1,40 @@
-"""Minimal async client for the Ollama HTTP API."""
+"""Client for Ollama's native HTTP API."""
 
 import json
 from collections.abc import AsyncIterator
 
 import httpx
 
-from .config import Settings, get_settings
+from .llm import LLMError, ModelClient, error_text
+
+# Kept for code that imported it before the model layer was generalized.
+OllamaError = LLMError
 
 
-class OllamaError(RuntimeError):
-    """Raised when Ollama is unreachable or returns an error."""
-
-
-class OllamaClient:
-    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None):
-        self.settings = settings
-        self._transport = transport
-
+class OllamaClient(ModelClient):
     def _url(self, path: str) -> str:
         return f"{self.settings.ollama_base_url.rstrip('/')}{path}"
 
-    async def generate(self, prompt: str, model: str | None = None) -> str:
+    def _unreachable(self, exc: Exception) -> LLMError:
+        return LLMError(f"Could not reach Ollama at {self.settings.ollama_base_url}: {exc}")
+
+    async def generate(self, prompt: str, model: str | None = None, max_tokens: int | None = None) -> str:
         """Run a single non-streaming generation and return the response text."""
-        async with httpx.AsyncClient(transport=self._transport) as client:
-            response = await client.post(
-                self.settings.ollama_generate_url,
-                json={
-                    "model": model or self.settings.ollama_model,
-                    "prompt": prompt,
-                    "stream": False,
-                },
-                timeout=self.settings.ollama_timeout,
-            )
+        self.ensure_allowed()
+        payload: dict = {"model": model or self.default_model, "prompt": prompt, "stream": False}
+        if max_tokens:
+            payload["options"] = {"num_predict": max_tokens}
+        try:
+            async with httpx.AsyncClient(transport=self._transport) as client:
+                response = await client.post(
+                    self.settings.ollama_generate_url, json=payload, timeout=self.settings.ollama_timeout
+                )
+        except httpx.TimeoutException as exc:
+            raise LLMError(f"Ollama didn't answer within {self.settings.ollama_timeout:g}s") from exc
+        except httpx.HTTPError as exc:
+            raise self._unreachable(exc) from exc
         if response.status_code != 200:
-            raise OllamaError("Ollama API Error")
+            raise LLMError(error_text("Ollama", response.status_code, response.content))
         return response.json().get("response", "")
 
     async def stream_generate(self, prompt: str, model: str | None = None) -> AsyncIterator[dict]:
@@ -44,36 +45,38 @@ class OllamaClient:
         timing stats. ``ollama_timeout`` applies to the wait between chunks, so a
         long generation is fine as long as tokens keep arriving.
         """
-        payload = {"model": model or self.settings.ollama_model, "prompt": prompt, "stream": True}
+        self.ensure_allowed()
+        payload = {"model": model or self.default_model, "prompt": prompt, "stream": True}
         timeout = httpx.Timeout(self.settings.ollama_timeout, connect=10.0)
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=timeout) as client:
                 async with client.stream("POST", self.settings.ollama_generate_url, json=payload) as resp:
                     if resp.status_code != 200:
-                        raise OllamaError(_error_detail(resp.status_code, await resp.aread()))
+                        raise LLMError(error_text("Ollama", resp.status_code, await resp.aread()))
                     async for line in resp.aiter_lines():
                         if not line.strip():
                             continue
                         chunk = json.loads(line)
                         if chunk.get("error"):
-                            raise OllamaError(chunk["error"])
+                            raise LLMError(chunk["error"])
                         yield chunk
         except httpx.TimeoutException as exc:
-            raise OllamaError(
+            raise LLMError(
                 f"Ollama stopped responding (no output for {self.settings.ollama_timeout:g}s)"
             ) from exc
         except httpx.HTTPError as exc:
-            raise OllamaError(f"Could not reach Ollama at {self.settings.ollama_base_url}: {exc}") from exc
+            raise self._unreachable(exc) from exc
 
     async def list_models(self) -> list[dict]:
         """Return the models installed in Ollama (from /api/tags), sorted by name."""
+        self.ensure_allowed()
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=5.0) as client:
                 response = await client.get(self._url("/api/tags"))
         except httpx.HTTPError as exc:
-            raise OllamaError(f"Could not reach Ollama at {self.settings.ollama_base_url}: {exc}") from exc
+            raise self._unreachable(exc) from exc
         if response.status_code != 200:
-            raise OllamaError(_error_detail(response.status_code, response.content))
+            raise LLMError(error_text("Ollama", response.status_code, response.content))
 
         models = []
         for m in response.json().get("models", []):
@@ -89,16 +92,27 @@ class OllamaClient:
             )
         return sorted(models, key=lambda m: m["name"] or "")
 
+    async def pull(self, model: str | None = None) -> AsyncIterator[dict]:
+        """Download a model, yielding Ollama's progress updates (``status``, ``total``, ``completed``)."""
+        self.ensure_allowed()
+        payload = {"model": model or self.default_model, "stream": True}
+        try:
+            async with httpx.AsyncClient(transport=self._transport, timeout=httpx.Timeout(300.0)) as client:
+                async with client.stream("POST", self._url("/api/pull"), json=payload) as resp:
+                    if resp.status_code != 200:
+                        raise LLMError(error_text("Ollama", resp.status_code, await resp.aread()))
+                    async for line in resp.aiter_lines():
+                        if not line.strip():
+                            continue
+                        update = json.loads(line)
+                        if update.get("error"):
+                            raise LLMError(update["error"])
+                        yield update
+        except httpx.HTTPError as exc:
+            raise self._unreachable(exc) from exc
 
-def _error_detail(status: int, body: bytes) -> str:
-    text = body.decode(errors="replace").strip()
-    try:
-        text = json.loads(text).get("error", text)
-    except (ValueError, AttributeError):
-        pass
-    return f"Ollama returned {status}: {text}" if text else f"Ollama returned {status}"
 
-
-def get_ollama_client() -> OllamaClient:
-    """FastAPI dependency; override in tests to inject a fake transport."""
-    return OllamaClient(get_settings())
+def has_model(installed: list[dict], model: str) -> bool:
+    """Whether ``model`` is in Ollama's list, treating a missing tag as ``:latest``."""
+    names = {m["name"] for m in installed}
+    return model in names or (":" not in model and f"{model}:latest" in names)

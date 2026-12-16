@@ -23,6 +23,32 @@ jobs:
       - run: ruff format --check .
       - run: pytest -q
 
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv build
+      - name: Wheel includes the UI assets
+        run: |
+          unzip -l dist/*.whl | tee /tmp/wheel.txt
+          for f in templates/index.html static/app.js static/vendor/diff-5.2.0.min.js; do
+            grep -q "refactor_dashboard/$f" /tmp/wheel.txt || { echo "missing $f"; exit 1; }
+          done
+      - name: Smoke test `uvx` from the built wheel
+        run: |
+          WHEEL=$(ls dist/*.whl)
+          uvx --from "$WHEEL" local-refactor-dashboard --version
+          uvx --from "$WHEEL" refactor --version
+          # No model server here, so the check must fail cleanly with exit code 1.
+          set +e; uvx --from "$WHEEL" local-refactor-dashboard --check; code=$?; set -e
+          test "$code" -eq 1
+      - name: Server starts from the wheel
+        run: |
+          uvx --from "$(ls dist/*.whl)" local-refactor-dashboard --no-browser --port 8123 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:8123/api/check?generate=false && exit 0; sleep 1; done
+          exit 1
+
   docker:
     runs-on: ubuntu-latest
     steps:

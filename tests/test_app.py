@@ -19,7 +19,7 @@ def test_refactor_success(client, ollama_calls):
     assert response.json() == {"status": "success", "code": "print('hi')", "summary": "", "history_id": 1}
 
     url, body = ollama_calls[0]
-    assert url == "http://ollama.test:11434/api/generate"
+    assert url == "http://ollama.local:11434/api/generate"
     assert body["model"] == "test-model"
     assert body["stream"] is False
     assert "tidy" in body["prompt"]
@@ -30,7 +30,7 @@ def test_refactor_ollama_error(client, ollama_reply):
     ollama_reply["body"] = {"error": "boom"}
     response = client.post("/refactor", json={"code": "x = 1", "language": "python"})
     assert response.status_code == 500
-    assert response.json() == {"status": "error", "message": "Ollama API Error"}
+    assert response.json() == {"status": "error", "message": "Ollama returned 500: boom"}
 
 
 def test_refactor_requires_code(client):

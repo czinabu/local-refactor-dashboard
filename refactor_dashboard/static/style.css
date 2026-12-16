@@ -484,3 +484,100 @@ ul.history li.active {
         flex-wrap: wrap;
     }
 }
+
+/* ---------- provider badge, cloud notice, setup check ---------- */
+
+.title-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.title-row #checkButton {
+    margin-left: auto;
+}
+
+.badge {
+    font-size: 12px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+}
+
+.badge.local {
+    color: var(--ok);
+    border-color: rgba(137, 209, 133, 0.5);
+}
+
+.badge.cloud {
+    color: #e2c08d;
+    border-color: rgba(226, 192, 141, 0.6);
+}
+
+.notice.warn {
+    background: rgba(226, 192, 141, 0.12);
+    border: 1px solid rgba(226, 192, 141, 0.5);
+    color: #e2c08d;
+    border-radius: 6px;
+    padding: 8px 12px;
+    margin-bottom: 16px;
+    font-size: 14px;
+}
+
+.hint.ok {
+    color: var(--ok);
+}
+
+.checks {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+}
+
+.check {
+    display: flex;
+    gap: 10px;
+    padding: 6px 0;
+    font-size: 14px;
+}
+
+.check-icon {
+    width: 1.2em;
+    text-align: center;
+    font-weight: bold;
+}
+
+.check.ok .check-icon {
+    color: var(--ok);
+}
+
+.check.warn .check-icon {
+    color: #e2c08d;
+}
+
+.check.fail .check-icon,
+.check.fail strong {
+    color: var(--error);
+}
+
+.check.skip {
+    color: var(--muted);
+}
+
+.check-fix {
+    margin-top: 2px;
+    color: var(--text);
+}
+
+.check-fix::before {
+    content: "→ ";
+    color: var(--muted);
+}
+
+.check-fix code {
+    font-family: var(--mono);
+    background: var(--input);
+    padding: 1px 5px;
+    border-radius: 3px;
+}

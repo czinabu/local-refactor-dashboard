@@ -6,13 +6,14 @@ from fastapi.testclient import TestClient
 
 from refactor_dashboard.config import Settings
 from refactor_dashboard.history import HistoryStore, get_history_store
+from refactor_dashboard.llm import get_model_client
 from refactor_dashboard.main import create_app
-from refactor_dashboard.ollama import OllamaClient, get_ollama_client
+from refactor_dashboard.ollama import OllamaClient
 
 
 @pytest.fixture
 def settings():
-    return Settings(_env_file=None, ollama_base_url="http://ollama.test:11434", ollama_model="test-model")
+    return Settings(_env_file=None, ollama_base_url="http://ollama.local:11434", ollama_model="test-model")
 
 
 @pytest.fixture
@@ -83,7 +84,7 @@ def client(settings, ollama_calls, ollama_reply, ollama_stream, ollama_tags, his
 
     fake = OllamaClient(settings, transport=httpx.MockTransport(handler))
     app = create_app()
-    app.dependency_overrides[get_ollama_client] = lambda: fake
+    app.dependency_overrides[get_model_client] = lambda: fake
     app.dependency_overrides[get_history_store] = lambda: history
     with TestClient(app) as c:
         yield c

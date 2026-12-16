@@ -3,6 +3,7 @@ import pytest
 from refactor_dashboard import cli
 from refactor_dashboard.config import Settings
 from refactor_dashboard.history import HistoryStore
+from refactor_dashboard.ollama import OllamaClient
 
 REPLY = "```python\nx = 1\n```\nSummary:\n- Added spaces."
 
@@ -19,7 +20,7 @@ def cli_env(tmp_path, monkeypatch):
         yield {"response": "", "done": True}
 
     monkeypatch.setattr(cli, "get_settings", lambda: settings)
-    monkeypatch.setattr(cli.OllamaClient, "stream_generate", fake_stream)
+    monkeypatch.setattr(OllamaClient, "stream_generate", fake_stream)
     src = tmp_path / "thing.py"
     src.write_text("x=1\n")
     return settings, src, prompts
@@ -78,7 +79,7 @@ def test_ollama_failure(cli_env, monkeypatch, capsys):
         raise ConnectionError("connection refused")
         yield  # pragma: no cover - makes this an async generator
 
-    monkeypatch.setattr(cli.OllamaClient, "stream_generate", boom)
+    monkeypatch.setattr(OllamaClient, "stream_generate", boom)
     assert cli.main([str(src)]) == 1
     assert "connection refused" in capsys.readouterr().err
 

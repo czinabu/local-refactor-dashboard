@@ -9,8 +9,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 
+from .checks import run_checks
 from .history import HistoryStore, get_history_store
-from .ollama import OllamaClient, OllamaError, get_ollama_client
+from .llm import LLMError, ModelClient, get_model_client
 from .presets import presets_payload, resolve_instruction
 from .prompts import ThinkSplitter, build_refactor_prompt, split_code_and_summary
 from .schemas import DEFAULT_INSTRUCTION, RefactorRequest
@@ -50,16 +51,32 @@ async def home(request: Request):
 
 
 @router.get("/api/models")
-async def models(ollama: OllamaClient = Depends(get_ollama_client)):
-    """Installed Ollama models plus the configured default.
+async def models(client: ModelClient = Depends(get_model_client)):
+    """Models the configured provider offers, the configured default, and which provider it is.
 
-    Always returns 200 so the UI can fall back to the default model when Ollama is unreachable.
+    Always returns 200 so the UI can fall back to the default model when the server is unreachable.
+    ``provider.local`` is false when code would leave this machine and network.
     """
-    default = ollama.settings.ollama_model
+    default = client.default_model
     try:
-        return {"models": await ollama.list_models(), "default": default, "error": None}
-    except OllamaError as e:
-        return {"models": [], "default": default, "error": str(e)}
+        return {
+            "models": await client.list_models(),
+            "default": default,
+            "error": None,
+            "provider": client.describe(),
+        }
+    except LLMError as e:
+        return {"models": [], "default": default, "error": str(e), "provider": client.describe()}
+
+
+@router.get("/api/check")
+async def check_setup(
+    model: str | None = None,
+    generate: bool = True,
+    client: ModelClient = Depends(get_model_client),
+):
+    """Test my setup: is the server reachable, is the model there, does it answer?"""
+    return (await run_checks(client, model=model or None, try_generate=generate)).to_dict()
 
 
 @router.get("/api/presets")
@@ -70,24 +87,24 @@ async def presets():
 @router.post("/refactor", response_class=JSONResponse)
 async def refactor_code(
     req: RefactorRequest,
-    ollama: OllamaClient = Depends(get_ollama_client),
+    client: ModelClient = Depends(get_model_client),
     history: HistoryStore | None = Depends(get_history_store),
 ):
     try:
-        model = req.model or ollama.settings.ollama_model
-        code, summary = split_code_and_summary(await ollama.generate(_prompt_for(req), model=model))
+        model = await client.resolve_model(req.model)
+        code, summary = split_code_and_summary(await client.generate(_prompt_for(req), model=model))
         history_id = _save(history, req, model, code, summary)
         return JSONResponse(
             content={"status": "success", "code": code, "summary": summary, "history_id": history_id}
         )
-    except Exception as e:  # OllamaError, network errors, bad JSON, etc.
+    except Exception as e:  # LLMError, network errors, bad JSON, etc.
         return JSONResponse(status_code=500, content={"status": "error", "message": str(e)})
 
 
 @router.post("/refactor/stream")
 async def refactor_stream(
     req: RefactorRequest,
-    ollama: OllamaClient = Depends(get_ollama_client),
+    client: ModelClient = Depends(get_model_client),
     history: HistoryStore | None = Depends(get_history_store),
 ):
     """Stream the refactor as newline-delimited JSON events.
@@ -100,13 +117,17 @@ async def refactor_stream(
        "history_id": ...}
       {"type": "error", "message": ...}
     """
-    model = req.model or ollama.settings.ollama_model
     prompt = _prompt_for(req)
 
     async def events() -> AsyncIterator[str]:
         def line(**event) -> str:
             return json.dumps(event) + "\n"
 
+        try:
+            model = await client.resolve_model(req.model)
+        except LLMError as e:
+            yield line(type="error", message=str(e))
+            return
         yield line(type="start", model=model)
         splitter = ThinkSplitter()
         answer: list[str] = []
@@ -120,7 +141,7 @@ async def refactor_stream(
                 yield line(type=kind, text=text)
 
         try:
-            async for chunk in ollama.stream_generate(prompt, model=model):
+            async for chunk in client.stream_generate(prompt, model=model):
                 if chunk.get("thinking"):
                     yield line(type="thinking", text=chunk["thinking"])
                 for out in pieces(splitter.feed(chunk.get("response", ""))):
@@ -129,7 +150,7 @@ async def refactor_stream(
                     final = chunk
             for out in pieces(splitter.flush()):
                 yield out
-        except OllamaError as e:
+        except LLMError as e:
             yield line(type="error", message=str(e))
             return
         except Exception as e:  # malformed chunk, unexpected failure
