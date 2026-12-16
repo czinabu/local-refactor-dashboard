@@ -1,20 +1,48 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "local-refactor-dashboard"
-description = "Local AI code refactoring dashboard and CLI backed by Ollama"
+description = "Refactor code with a local LLM (Ollama, LM Studio, llama.cpp): web dashboard and CLI"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dynamic = ["version"]
-dependencies = ["fastapi", "uvicorn", "httpx", "pydantic", "pydantic-settings", "jinja2"]
+authors = [{ name = "Caleb Zinabu" }]
+keywords = ["refactoring", "llm", "ollama", "lm-studio", "llama.cpp", "local-first", "code-quality"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.27",
+    "httpx>=0.27",
+    "pydantic>=2.5",
+    "pydantic-settings>=2.1",
+    "jinja2>=3.1",
+]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
 
+[project.urls]
+Homepage = "https://github.com/czinabu/local-refactor-dashboard"
+Issues = "https://github.com/czinabu/local-refactor-dashboard/issues"
+
 [project.scripts]
+local-refactor-dashboard = "refactor_dashboard.launcher:main"
 refactor = "refactor_dashboard.cli:main"
 
 [tool.setuptools.dynamic]
@@ -24,7 +52,7 @@ version = { attr = "refactor_dashboard.__version__" }
 include = ["refactor_dashboard*"]
 
 [tool.setuptools.package-data]
-refactor_dashboard = ["templates/*", "static/*"]
+refactor_dashboard = ["templates/*", "static/*", "static/vendor/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

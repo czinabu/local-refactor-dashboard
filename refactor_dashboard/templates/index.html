@@ -10,9 +10,23 @@
 <body>
     <div class="container">
         <header>
-            <h1>🧠 Local AI Code Refactorer</h1>
-            <p class="subtitle">Paste or open a file, pick a model and a goal, and watch the refactor stream in from your local Ollama.</p>
+            <div class="title-row">
+                <h1>🧠 Local AI Code Refactorer</h1>
+                <span id="providerBadge" class="badge" hidden></span>
+                <button id="checkButton" type="button" class="secondary small">Test my setup</button>
+            </div>
+            <p class="subtitle">Paste or open a file, pick a model and a goal, and watch the refactor stream in as the model writes it.</p>
+            <div id="cloudNotice" class="notice warn" role="note" hidden></div>
         </header>
+
+        <section id="checkPanel" class="panel check-panel" aria-labelledby="checkTitle" hidden>
+            <div class="history-header">
+                <h2 id="checkTitle">Setup check</h2>
+                <span id="checkSummary" class="hint"></span>
+                <button id="closeCheck" class="icon" type="button" title="Close" aria-label="Close setup check">×</button>
+            </div>
+            <ul id="checkList" class="checks"></ul>
+        </section>
 
         <section class="panel">
             <div class="file-bar">

@@ -2,7 +2,8 @@ import json
 
 import httpx
 
-from refactor_dashboard.ollama import OllamaClient, get_ollama_client
+from refactor_dashboard.llm import get_model_client
+from refactor_dashboard.ollama import OllamaClient
 from refactor_dashboard.presets import PRESETS_BY_ID
 
 
@@ -25,7 +26,7 @@ def test_stream_emits_tokens_then_done(client, ollama_calls):
     assert done["stats"] == {"eval_count": 12, "duration_ms": 3500, "tokens_per_second": 6.0}
 
     url, body = ollama_calls[0]
-    assert url == "http://ollama.test:11434/api/generate"
+    assert url == "http://ollama.local:11434/api/generate"
     assert body["stream"] is True
     assert body["model"] == "test-model"
 
@@ -89,12 +90,12 @@ def test_stream_reports_unreachable_ollama(client, settings):
     def refuse(request):
         raise httpx.ConnectError("connection refused")
 
-    client.app.dependency_overrides[get_ollama_client] = lambda: OllamaClient(
+    client.app.dependency_overrides[get_model_client] = lambda: OllamaClient(
         settings, transport=httpx.MockTransport(refuse)
     )
     evts = events(client.post("/refactor/stream", json={"code": "x", "language": "python"}))
     assert evts[-1]["type"] == "error"
-    assert "Could not reach Ollama at http://ollama.test:11434" in evts[-1]["message"]
+    assert "Could not reach Ollama at http://ollama.local:11434" in evts[-1]["message"]
 
 
 def test_stream_rejects_empty_code(client):
@@ -113,7 +114,10 @@ def test_models_reports_error_with_default(client, ollama_tags):
     ollama_tags["status"] = 500
     ollama_tags["body"] = {"error": "boom"}
     data = client.get("/api/models").json()
-    assert data == {"models": [], "default": "test-model", "error": "Ollama returned 500: boom"}
+    assert data["models"] == []
+    assert data["default"] == "test-model"
+    assert data["error"] == "Ollama returned 500: boom"
+    assert data["provider"]["local"] is True
 
 
 def test_presets(client):
